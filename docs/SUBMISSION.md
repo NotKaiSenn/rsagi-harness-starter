@@ -9,7 +9,7 @@
 
 ## 2. 准备 Harness
 
-Harness 是参赛队组织模型决策和接口交互的程序。当前接入规范要求准备完整源码、依赖锁定文件和启动入口，并说明启动命令、运行时修改或自组织机制以及相关提示模板，供主办方审核。参考 [submission.json 示例](../sdk/examples/submission.json)声明接口版本和入口。
+Harness 是参赛队组织模型决策和接口交互的 **Python 程序**。在 ZIP 根目录放置 `submission.json`，入口使用 `python3`、`python` 或 `py -3`；运行需要的依赖应随包提供，评测运行期间不联网安装。Windows 隔离环境的第三方原生扩展兼容性仍在验收中。当前接入规范要求准备完整源码、依赖锁定文件和启动入口，并说明启动命令、运行时修改或自组织机制以及相关提示模板，供主办方审核。参考 [submission.json 示例](../sdk/examples/submission.json)声明接口版本和入口。
 
 - 使用[队伍接入规范](TEAM_INTEGRATION.md)了解轮次、重试、状态恢复和环境变量。
 - 按[玩家感知规则](PLAYER_PERCEPTION.md)及[动作协议](CONTROL_API.md)实现方案。
