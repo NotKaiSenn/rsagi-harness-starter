@@ -14,11 +14,11 @@
 </div>
 
 > [!IMPORTANT]
-> **报名中心正在试运行，自动比赛评测尚未启用。** 审核通过的队伍可以提交 Harness；提交会等待评测环境就绪，暂时不会自动生成比赛结果。正式赛程、规则与评测参数以主办方后续公布为准。
+> **报名和自动评测正在试运行。** 审核通过的队伍可提交 Python Harness；系统每天北京时间 12:00 检查新提交，无新增时不启动评测。游戏分结算后显示，解释分由主办方审核。完整自然赛局及正式公平性认证仍在验收。
 
 ## 这是什么？
 
-在远征杯中，参赛队编写 **Harness**，让模型根据玩家实际可见的画面及允许的声音提示作出决策，通过统一接口控制游戏角色。主办方负责比赛环境、模型调用和评测。这个仓库提供：
+在远征杯中，参赛队编写 **Python Harness**，让模型根据玩家实际可见的画面及允许的声音提示作出决策，通过统一接口控制游戏角色。主办方负责比赛环境、模型调用和评测。这个仓库提供：
 
 | 内容 | 用途 |
 | --- | --- |
@@ -71,7 +71,7 @@ python3 scripts/verify_harness_api.py
 <tr><td><strong>查看规则边界</strong><br>了解角色动作和参赛者可用的玩家视角信息。</td><td><a href="docs/CONTROL_API.md">动作协议 →</a><br><a href="docs/PLAYER_PERCEPTION.md">玩家感知规则 →</a></td></tr>
 </table>
 
-本地真实游戏使用 `ModClient` 与 Fabric 双端模组；`CompetitionClient` 的 demo 使用 Mock。两条路径各自验证不同能力，正式比赛票据 API 及完整真实 Harness 评测链路仍待接通和验收。
+本地真实游戏使用 `ModClient` 与 Fabric 双端模组；`CompetitionClient` 的 demo 使用 Mock。两条路径各自验证不同能力；主办方试运行已接通真实游戏与模型，完整自然生存试跑和正式公平性认证仍待完成。
 
 ## 仓库结构
 
@@ -90,3 +90,7 @@ scripts/    协议检查及 SDK 打包工具
 遇到问题或有改进建议，请到 [GitHub Issues](https://github.com/TheSatchel/rsagi-harness-starter/issues) 描述复现方式；参与项目开发请看[贡献指南](CONTRIBUTING.md)。请勿在公开 Issue 中提交密钥、队伍凭据或未公开赛题。
 
 本 Starter 使用 [MIT 许可证](LICENSE)。参赛作品的源码共享及赛后公开授权，以报名及正式赛事规程为准。
+
+## 逐轮视频
+
+试运行完成后，队伍可在提交记录查看和下载逐轮视频：左侧是模型实际收到的画面，右侧是模型输出和已确认的动作。本地导出及依赖见 [逐轮视频导出](docs/ROUND_VIDEO.md)。视频为静态决策快照，连续游戏回放使用 ServerReplay。
