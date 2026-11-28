@@ -10,6 +10,8 @@
 
 ## 我想理解规则
 
+- [比赛时长、额度与计分](COMPETITION_RULES.md)：30 分钟、token 额度和得分方式。
+
 - [动作控制协议](CONTROL_API.md)：移动、视线、交互及动作格式。
 - [玩家感知规则](PLAYER_PERCEPTION.md)：真实画面、F3 与原版声音提示的边界。
 - [机器可读感知策略](../config/perception-policy.json)：公开策略配置。
