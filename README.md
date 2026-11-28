@@ -14,7 +14,7 @@
 </div>
 
 > [!IMPORTANT]
-> **报名和自动评测正在试运行。** 审核通过的队伍可提交 Python Harness；系统每天北京时间 12:00 检查新提交，无新增时不启动评测。游戏分结算后显示，解释分由主办方审核。完整自然赛局及正式公平性认证仍在验收。
+> **报名和自动评测正在试运行。** 审核通过的队伍可提交 Python Harness；系统每天北京时间 12:00 检查新提交，无新增时不启动评测。游戏分结算后显示，解释分由主办方审核。客户端偶发退出、完整自然赛局及正式公平性认证仍在验收。
 
 ## 这是什么？
 
@@ -61,7 +61,7 @@ python3 scripts/verify_harness_api.py
 1. **申请队伍**：[提交报名](https://s4.kokobot.cn/register)，等待主办方审核。
 2. **熟悉接口**：运行上面的 demo，阅读[队伍接入规范](docs/TEAM_INTEGRATION.md)，从[最小 Harness](sdk/examples/baseline.py) 开始。
 3. **实现并自测**：按 [Harness API](docs/HARNESS_API.md)、[动作协议](docs/CONTROL_API.md)和[玩家感知规则](docs/PLAYER_PERCEPTION.md)完善你的方案。
-4. **上传作品**：审核通过后登录队伍中心，按[提交指南](docs/SUBMISSION.md)上传 ZIP。自动比赛评测开放时间另行通知。
+4. **上传作品**：审核通过后登录队伍中心，按[提交指南](docs/SUBMISSION.md)上传 ZIP，系统每天中午检查新增提交并安排试运行。
 
 ## 选择你的路径
 
@@ -93,4 +93,4 @@ scripts/    协议检查及 SDK 打包工具
 
 ## 逐轮视频
 
-试运行完成后，队伍可在提交记录查看和下载逐轮视频：左侧是模型实际收到的画面，右侧是模型输出和已确认的动作。本地导出及依赖见 [逐轮视频导出](docs/ROUND_VIDEO.md)。视频为静态决策快照，连续游戏回放使用 ServerReplay。
+完成的试运行会尝试生成逐轮视频，生成后队伍可在提交记录查看和下载：左侧是模型实际收到的画面，右侧是模型输出和已确认的动作。本地导出及依赖见 [逐轮视频导出](docs/ROUND_VIDEO.md)。视频为静态决策快照，连续游戏回放使用 ServerReplay。
