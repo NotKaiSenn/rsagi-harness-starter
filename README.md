@@ -6,7 +6,7 @@
 
 面向参赛队伍的接入协议、Python SDK 与本地训练工具。
 
-[赛事官网](https://s4.kokobot.cn/) · [申请参赛](https://s4.kokobot.cn/register) · [队伍登录](https://s4.kokobot.cn/login) · [文档导航](docs/README.md) · [下载训练包](https://github.com/TheSatchel/rsagi-harness-starter/releases)
+[赛事官网](https://s4.kokobot.cn/) · [申请参赛](https://s4.kokobot.cn/register) · [队伍登录](https://s4.kokobot.cn/login) · [文档导航](docs/README.md) · [比赛规则](docs/COMPETITION_RULES.md) · [下载训练包](https://github.com/TheSatchel/rsagi-harness-starter/releases)
 
 [![协议测试](https://github.com/TheSatchel/rsagi-harness-starter/actions/workflows/ci.yml/badge.svg)](https://github.com/TheSatchel/rsagi-harness-starter/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-416e5b.svg)](LICENSE)
