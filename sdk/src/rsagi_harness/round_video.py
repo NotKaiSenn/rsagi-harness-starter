@@ -30,7 +30,7 @@ def collect_rounds(gateway: Path,server: Path,team: str,frame_dir: Path):
     rounds={}
     def row(n):
         if type(n) is not int or n<1 or n>10_000_000:raise TraceError('Invalid round number')
-        return rounds.setdefault(n,{'round':n,'frame':None,'response':None,'action':None,'completed':False,'credits':None})
+        return rounds.setdefault(n,{'round':n,'frame':None,'response':None,'action':None,'completed':False,'credits':None,'usage':None})
     for e in read_chain(gateway):
         d=e['data'];kind=e.get('type')
         if d.get('team')!=team or kind not in ('MODEL_REQUEST','MODEL_RESPONSE','PARTICIPANT_COMMIT'):continue
@@ -52,7 +52,7 @@ def collect_rounds(gateway: Path,server: Path,team: str,frame_dir: Path):
             try:content=d['response']['choices'][0]['message']['content']
             except (KeyError,IndexError,TypeError) as e:raise TraceError('Missing model response') from e
             if not isinstance(content,str):raise TraceError('Invalid model response')
-            r['response']=content
+            r['response']=content;r['usage']=d['response'].get('usage')
         elif d.get('path')=='/v1/wait':
             r['wait_requested']=True
     for e in read_chain(server):
@@ -95,6 +95,32 @@ def wrap_text(draw,text,font,width):
         lines.append(current)
     return lines or ['']
 
+def presentation(r):
+    """Return only recorded, publicly visible decision fields and confirmed actions."""
+    response=r.get('response');decision=None
+    if response is not None:
+        try:decision=json.loads(response)
+        except (TypeError,ValueError):pass
+    if not isinstance(decision,dict):decision={}
+    reasoning=decision.get('reasoning_summary') or decision.get('reasoning')
+    if not isinstance(reasoning,str) or not reasoning.strip():reasoning='模型未提供可展示的推理摘要'
+    why=decision.get('why')
+    if not isinstance(why,str) or not why.strip():why='未提供行动原因' if response is not None else '本轮未调用模型'
+    if response is not None and not decision:reasoning='模型输出：'+response
+    action=r.get('action');names={'action':'动作类型','forward':'前后移动','right':'左右移动','turn':'转向','yaw':'水平视角','pitch':'垂直视角','jump':'跳跃','mode':'移动模式','hold_ticks':'持续 tick','interaction':'交互','slot':'快捷栏','key':'按键','x':'横坐标','y':'纵坐标','button':'鼠标按键','shift':'潜行','text':'聊天内容'}
+    if action is None:action_text='没有服务器动作记录'
+    elif action.get('action')=='WAIT':action_text='等待（不调用模型）'
+    else:
+        action_text='\n'.join(f"{names.get(k,k)}：{json.dumps(v,ensure_ascii=False) if isinstance(v,(dict,list)) else v}" for k,v in action.items() if k!='why') or '无动作字段'
+        if not r.get('completed'):action_text='已提交，尚未确认执行\n'+action_text
+    usage=r.get('usage') if isinstance(r.get('usage'),dict) else {}
+    def number(v):return str(v) if type(v) is int and v>=0 else '未知'
+    details=usage.get('completion_tokens_details');details=details if isinstance(details,dict) else {}
+    credit=number(r.get('credits'));output=number(usage.get('completion_tokens'));input_tokens=number(usage.get('prompt_tokens'));reason_tokens=number(details.get('reasoning_tokens'))
+    if response is None and r.get('credits') is None:meter='本轮未调用模型'
+    else:meter=f'额度 {credit} 份  ·  输出 {output} token\n输入 {input_tokens}  ·  其中推理 {reason_tokens} token'
+    return {'meter':meter,'reasoning':reasoning,'why':why,'action':action_text}
+
 def frames_for_round(r,font_path):
     try:from PIL import Image,ImageDraw,ImageFont
     except ImportError as e:raise RuntimeError('Install the optional Pillow video dependency') from e
@@ -112,23 +138,14 @@ def frames_for_round(r,font_path):
     else:caption='本轮未调用模型，没有发送画面'
     draw.text((48,858),caption,font=font,fill='#bed8ca')
     draw.text((48,905),'逐轮静态快照；完整动态场景可使用服务器 Replay 文件。',font=small,fill='#819c8e')
-    action=r['action']
-    if action is None:action_text='没有服务器动作记录'
-    elif not r['completed']:action_text='已提交，未确认执行\n'+json.dumps(action,ensure_ascii=False,indent=2)
-    else:action_text=json.dumps(action,ensure_ascii=False,indent=2)
-    response=r['response'] if r['response'] is not None else ('本轮未调用模型' if r.get('wait_requested') or (action and action.get('action')=='WAIT') else '未收到模型输出')
-    model_lines=wrap_text(draw,response,small,560);action_lines=wrap_text(draw,action_text,small,560)
-    model_per_page=15;action_per_page=9
-    pages=max(1,math.ceil(len(model_lines)/model_per_page),math.ceil(len(action_lines)/action_per_page))
+    info=presentation(r);lines=[]
+    for title,key in [('额度与用量','meter'),('推理摘要','reasoning'),('行动原因','why'),('实际动作' if r['completed'] else '动作状态','action')]:
+        lines.append((True,title));lines.extend((False,x) for x in wrap_text(draw,info[key],small,530));lines.append((False,''))
+    per_page=25;pages=max(1,math.ceil(len(lines)/per_page))
     for page in range(pages):
         canvas=img.copy();d=ImageDraw.Draw(canvas);d.rounded_rectangle((1300,135,1888,1005),radius=18,fill='#142722',outline='#34584a',width=2)
-        d.text((1320,156),'模型输出',font=font,fill='#b8e2c9')
-        model_page=model_lines[page*model_per_page:(page+1)*model_per_page] or ['（本项内容已在前页显示）']
-        for i,line in enumerate(model_page):d.text((1320,200+i*30),line,font=small,fill='#f0f4ef')
-        d.line((1320,662,1868,662),fill='#3c6150',width=2)
-        d.text((1320,680),'实际动作' if r['completed'] else '动作状态',font=font,fill='#b8e2c9')
-        action_page=action_lines[page*action_per_page:(page+1)*action_per_page] or ['（本项内容已在前页显示）']
-        for i,line in enumerate(action_page):d.text((1320,723+i*27),line,font=small,fill='#f0f4ef')
+        for i,(is_heading,line) in enumerate(lines[page*per_page:(page+1)*per_page]):
+            d.text((1320,155+i*32),line,font=small,fill='#b8e2c9' if is_heading else '#f0f4ef')
         d.text((1320,969),f'{page+1} / {pages}',font=small,fill='#8aa89a')
         yield canvas
 
