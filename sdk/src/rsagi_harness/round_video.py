@@ -66,7 +66,12 @@ def collect_rounds(gateway: Path,server: Path,team: str,frame_dir: Path):
             if kind=='WAIT_SUBMITTED':r['action']={'action':'WAIT'}
             else:r['action']={k:v for k,v in d.items() if k not in ('op','team','round','uuid')}
     if not rounds:raise TraceError('No rounds found for selected team')
-    return [rounds[k] for k in sorted(rounds)]
+    result=[rounds[k] for k in sorted(rounds)];last_frame=None
+    for r in result:
+        if r['frame'] is not None:last_frame=r['frame']
+        elif last_frame is not None and (r.get('wait_requested') or (r.get('action') or {}).get('action')=='WAIT'):
+            r['wait_frame']=last_frame
+    return result
 
 def choose_font(explicit=None):
     if explicit:
@@ -130,12 +135,26 @@ def frames_for_round(r,font_path):
     draw.text((38,30),'远征杯  /  决策回放',font=heading,fill='#d9efe2')
     draw.text((39,84),f"第 {r['round']} 轮  ·  {'已推进' if r['completed'] else '未确认推进'}",font=font,fill='#93bda8')
     draw.rounded_rectangle((32,135,1264,836),radius=18,fill='#101f1c',outline='#34584a',width=2)
-    if r['frame']:
-        with Image.open(r['frame']) as frame:
+    display_frame=r['frame'] or r.get('wait_frame')
+    if display_frame:
+        with Image.open(display_frame) as frame:
             if frame.size!=(1280,720):raise TraceError('Unexpected screenshot dimensions')
             frame=frame.convert('RGB');frame.thumbnail((1200,675));img.paste(frame,(48,148))
-        caption='本轮实际发送给模型的画面  ·  第一人称原图'
-    else:caption='本轮未调用模型，没有发送画面'
+        if r.get('wait_frame') and not r['frame']:
+            wait_font=ImageFont.truetype(str(font_path),72)
+            draw.rounded_rectangle((70,170,335,260),radius=14,fill='#102722',outline='#a7cbb7',width=2)
+            draw.text((94,173),'WAIT',font=wait_font,fill='#e4f5e9')
+            caption='等待轮：显示上一张截图，本轮未向模型发送画面'
+        else:caption='本轮实际发送给模型的画面  ·  第一人称原图'
+    else:
+        is_wait=r.get('wait_requested') or (r.get('action') or {}).get('action')=='WAIT'
+        if is_wait:
+            wait_font=ImageFont.truetype(str(font_path),84)
+            for y,text_,ft,color in [(390,'WAIT',wait_font,'#d9efe2'),(505,'等待中 · 本轮未调用模型',font,'#a7cbb7')]:
+                width=draw.textlength(text_,font=ft)
+                draw.text((648-width/2,y),text_,font=ft,fill=color)
+            caption='等待轮：没有向模型发送画面'
+        else:caption='本轮没有可用的模型画面记录'
     draw.text((48,858),caption,font=font,fill='#bed8ca')
     draw.text((48,905),'逐轮静态快照；完整动态场景可使用服务器 Replay 文件。',font=small,fill='#819c8e')
     info=presentation(r);lines=[]
