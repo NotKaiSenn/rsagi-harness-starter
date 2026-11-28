@@ -2,18 +2,22 @@
 from pathlib import Path
 import hashlib,json,re,zipfile
 ROOT=Path(__file__).resolve().parents[1]
-NAME='rsagi-harness-starter-v0.3.0'
+NAME='rsagi-harness-starter-v0.3.0-local-test-v0.1.0'
 def sha(data):return hashlib.sha256(data).hexdigest()
 def main():
     report=json.loads((ROOT/'reports/harness-api-validation-20261019.json').read_text())
-    assert report['status']=='participant_protocol_mock_passed' and report['testsRun']==40
-    for key in ['failures','errors','skipped','nonLoopbackNetworkAttempts','liveProviderCalls','subprocessesStarted','strictCertified']:
+    assert report['status']=='participant_protocol_mock_passed' and report['testsRun']>=40
+    for key in ['failures','errors','nonLoopbackNetworkAttempts','liveProviderCalls','subprocessesStarted','strictCertified']:
         assert not report[key]
+    skipped=report.get('skippedTests',[])
+    assert len(skipped)==report['skipped']
+    assert all(entry['id'].endswith('test_round_video.VideoTraceTest.test_original_frame_and_confirmed_action_are_correlated') and entry['reason']=='optional Pillow not installed' for entry in skipped)
     for name,expected in report['sourceSha256'].items():assert sha((ROOT/name).read_bytes())==expected
     paths=[*sorted((ROOT/'sdk').rglob('*.py')),*sorted((ROOT/'sdk/examples').glob('*.json')),*sorted((ROOT/'api').glob('*.json')),ROOT/'api/build_spec.py',
-      ROOT/'sdk/pyproject.toml',*sorted((ROOT/'docs').glob('*.md')),ROOT/'config/perception-policy.json',ROOT/'config/delivery-scope.json',
+      ROOT/'sdk/pyproject.toml',ROOT/'sdk/video-requirements.txt',*sorted((ROOT/'docs').glob('*.md')),ROOT/'config/perception-policy.json',ROOT/'config/delivery-scope.json',
       ROOT/'scripts/verify_harness_api.py',Path(__file__).resolve(),ROOT/'README.md',ROOT/'LICENSE',
-      ROOT/'CONTRIBUTING.md',ROOT/'CHANGELOG.md',ROOT/'.gitignore',ROOT/'.github/workflows/ci.yml']
+      ROOT/'CONTRIBUTING.md',ROOT/'CHANGELOG.md',ROOT/'.gitignore',ROOT/'.github/workflows/ci.yml',
+      *sorted(p for p in (ROOT/'local_test').rglob('*') if p.is_file() and '__pycache__' not in p.parts)]
     files={}
     for path in paths:
         if '__pycache__' in path.parts:continue
@@ -22,7 +26,7 @@ def main():
         for pattern in [rb'sk-[A-Za-z0-9_-]{20,}',rb'(?i)Bearer\s+[A-Za-z0-9_-]{32,}',rb'-----BEGIN [A-Z ]*PRIVATE KEY-----']:
             if re.search(pattern,data):raise RuntimeError('Potential credential in '+name)
         files[name]=data
-    files['manifest.json']=(json.dumps({'name':NAME,'mode':'protocol_mock','strictCertified':False,
+    files['manifest.json']=(json.dumps({'name':NAME,'mode':'participant_starter','localTrainingAvailable':True,'strictCertified':False,
       'files':{name:{'bytes':len(data),'sha256':sha(data)} for name,data in sorted(files.items())}},ensure_ascii=False,indent=2)+'\n').encode()
     files['SHA256SUMS']=''.join(sha(data)+'  '+name+'\n' for name,data in sorted(files.items())).encode()
     output=ROOT/'artifacts'/(NAME+'.zip');output.parent.mkdir(exist_ok=True)

@@ -31,3 +31,7 @@
 - [贡献指南](../CONTRIBUTING.md)：本地检查、Issue 与协议变更要求。
 - [更新记录](../CHANGELOG.md)：已发布版本的变化。
 - [最小 Harness 示例](../sdk/examples/baseline.py)与[协议模拟演示](../sdk/examples/demo.py)。
+
+## 我想自测自己的 Harness
+
+- [本地真实游戏与模型自测](LOCAL_SELF_TEST.md)：准备独立世界，运行 Harness，导出分数和逐轮视频。

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "rsagi_server",
+  "version": "0.3.0",
+  "name": "RSAGI Native Server Bridge",
+  "description": "RSAGI flagship rules, native world protections, contribution scoring and synchronized training for Minecraft 26.3.",
+  "environment": "server",
+  "entrypoints": {
+    "server": [
+      "org.rsagi.server.ServerEntrypoint"
+    ]
+  },
+  "mixins": [
+    "rsagi-server.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "=26.3",
+    "java": ">=25"
+  }
+}

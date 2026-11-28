@@ -45,6 +45,7 @@ def main():
     paths=[p for p in paths if '__pycache__' not in p.parts]
     report={'verifiedAt':datetime.now(timezone.utc).isoformat(),'status':'participant_protocol_mock_passed',
       'testsRun':result.testsRun,'failures':len(result.failures),'errors':len(result.errors),'skipped':len(result.skipped),
+      'skippedTests':[{'id':test.id(),'reason':reason} for test,reason in result.skipped],
       'openapiVersion':spec['openapi'],'endpointCount':7,'internalReferencesVerified':len(refs),
       'openapiExternalValidatorRun':False,'demo':demonstration,'nonLoopbackNetworkAttempts':0,'liveProviderCalls':0,'subprocessesStarted':0,
       'deliveryScope':{'requiredLiveHarnesses':1,'eightTeamLoadTestRequired':False,'harnessReview':'organizer_manual_review'},
