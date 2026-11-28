@@ -1,0 +1,164 @@
+"""Render a faithful, private round-by-round video from organizer audit journals.
+
+Each model screenshot is verified against its recorded SHA-256. WAIT rounds do
+not invent an observation. The server audit distinguishes submitted actions
+from rounds that actually completed. This is a sequence of decision snapshots,
+not a continuous ReplayMod camera rendering.
+"""
+from __future__ import annotations
+import argparse,base64,hashlib,io,json,math,os,re,subprocess,sys,tempfile
+from pathlib import Path
+
+class TraceError(ValueError):pass
+
+def read_chain(path: Path):
+    previous='0'*64;sequence=0
+    with Path(path).open('r',encoding='utf8') as f:
+        for line in f:
+            try:row=json.loads(line);payload=row['payload'];number=row['sequence']
+            except (ValueError,KeyError,TypeError) as e:raise TraceError('Invalid audit record') from e
+            if type(number) is not int or number!=sequence+1 or row.get('previous')!=previous or not isinstance(payload,str):raise TraceError('Audit chain order mismatch')
+            digest=hashlib.sha256((str(number)+'|'+previous+'|'+payload).encode()).hexdigest()
+            if row.get('hash')!=digest:raise TraceError('Audit chain hash mismatch')
+            try:value=json.loads(payload)
+            except ValueError as e:raise TraceError('Invalid audit payload') from e
+            if not isinstance(value,dict) or not isinstance(value.get('data'),dict):raise TraceError('Invalid audit event')
+            sequence=number;previous=digest;yield value
+
+def collect_rounds(gateway: Path,server: Path,team: str,frame_dir: Path):
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',team):raise TraceError('Invalid team')
+    rounds={}
+    def row(n):
+        if type(n) is not int or n<1 or n>10_000_000:raise TraceError('Invalid round number')
+        return rounds.setdefault(n,{'round':n,'frame':None,'response':None,'action':None,'completed':False,'credits':None})
+    for e in read_chain(gateway):
+        d=e['data'];kind=e.get('type')
+        if d.get('team')!=team or kind not in ('MODEL_REQUEST','MODEL_RESPONSE','PARTICIPANT_COMMIT'):continue
+        r=row(d.get('round'))
+        if kind=='MODEL_REQUEST':
+            if r['frame'] is not None:raise TraceError('Duplicate model observation in round')
+            receipt=d.get('frame');messages=d.get('messages')
+            if not isinstance(receipt,dict) or not isinstance(messages,list) or not messages:raise TraceError('Missing model observation')
+            last=messages[-1]
+            if not isinstance(last,dict) or last.get('role')!='user' or not isinstance(last.get('content'),list):raise TraceError('Invalid model observation message')
+            urls=[v.get('image_url',{}).get('url') for v in last['content'] if isinstance(v,dict) and v.get('type')=='image_url' and isinstance(v.get('image_url'),dict)]
+            if len(urls)!=1 or not isinstance(urls[0],str) or not urls[0].startswith('data:image/png;base64,'):raise TraceError('Missing original PNG')
+            try:raw=base64.b64decode(urls[0].split(',',1)[1],validate=True)
+            except (ValueError,TypeError) as e:raise TraceError('Invalid encoded PNG') from e
+            if not raw.startswith(b'\x89PNG\r\n\x1a\n') or hashlib.sha256(raw).hexdigest()!=receipt.get('sha256'):raise TraceError('Model screenshot hash mismatch')
+            path=frame_dir/(str(r['round'])+'.png');path.write_bytes(raw);r['frame']=path;r['credits']=d.get('credits')
+        elif kind=='MODEL_RESPONSE':
+            if r['response'] is not None:raise TraceError('Duplicate model response in round')
+            try:content=d['response']['choices'][0]['message']['content']
+            except (KeyError,IndexError,TypeError) as e:raise TraceError('Missing model response') from e
+            if not isinstance(content,str):raise TraceError('Invalid model response')
+            r['response']=content
+        elif d.get('path')=='/v1/wait':
+            r['wait_requested']=True
+    for e in read_chain(server):
+        d=e['data'];kind=e.get('type')
+        if kind=='ROUND_COMPLETE':row(d.get('round'))['completed']=True
+        elif kind in ('WAIT_SUBMITTED','ACTION_SUBMITTED') and d.get('team')==team:
+            try:n=int(d['round'])
+            except (KeyError,ValueError,TypeError) as e:raise TraceError('Invalid action round') from e
+            r=row(n)
+            if r['action'] is not None:raise TraceError('Duplicate server action in round')
+            if kind=='WAIT_SUBMITTED':r['action']={'action':'WAIT'}
+            else:r['action']={k:v for k,v in d.items() if k not in ('op','team','round','uuid')}
+    if not rounds:raise TraceError('No rounds found for selected team')
+    return [rounds[k] for k in sorted(rounds)]
+
+def choose_font(explicit=None):
+    if explicit:
+        p=Path(explicit)
+        if not p.is_file():raise TraceError('Specified font not found')
+        return p
+    candidates=[]
+    if os.name=='nt':candidates += [Path(os.environ.get('WINDIR',r'C:\Windows'))/'Fonts/msyh.ttc',Path(os.environ.get('WINDIR',r'C:\Windows'))/'Fonts/simhei.ttf']
+    if sys.platform=='darwin':candidates += [Path('/System/Library/Fonts/PingFang.ttc'),Path('/System/Library/Fonts/Hiragino Sans GB.ttc')]
+    candidates += [Path('/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc'),Path('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')]
+    return next((p for p in candidates if p.is_file()),None)
+
+def safe_text(value):
+    return ''.join(c if c in '\n\t' or ord(c)>=32 else '�' for c in str(value)).replace('\t','    ')
+
+def wrap_text(draw,text,font,width):
+    lines=[]
+    for paragraph in safe_text(text).split('\n'):
+        if not paragraph:lines.append('');continue
+        current=''
+        for ch in paragraph:
+            candidate=current+ch
+            if current and draw.textlength(candidate,font=font)>width:
+                lines.append(current);current=ch
+            else:current=candidate
+        lines.append(current)
+    return lines or ['']
+
+def frames_for_round(r,font_path):
+    try:from PIL import Image,ImageDraw,ImageFont
+    except ImportError as e:raise RuntimeError('Install the optional Pillow video dependency') from e
+    if font_path is None:raise TraceError('No usable font found; pass --font')
+    font=ImageFont.truetype(str(font_path),26);small=ImageFont.truetype(str(font_path),22);heading=ImageFont.truetype(str(font_path),35)
+    img=Image.new('RGB',(1920,1080),'#0b1514');draw=ImageDraw.Draw(img)
+    draw.text((38,30),'远征杯  /  决策回放',font=heading,fill='#d9efe2')
+    draw.text((39,84),f"第 {r['round']} 轮  ·  {'已推进' if r['completed'] else '未确认推进'}",font=font,fill='#93bda8')
+    draw.rounded_rectangle((32,135,1264,836),radius=18,fill='#101f1c',outline='#34584a',width=2)
+    if r['frame']:
+        with Image.open(r['frame']) as frame:
+            if frame.size!=(1280,720):raise TraceError('Unexpected screenshot dimensions')
+            frame=frame.convert('RGB');frame.thumbnail((1200,675));img.paste(frame,(48,148))
+        caption='本轮实际发送给模型的画面  ·  第一人称原图'
+    else:caption='本轮未调用模型，没有发送画面'
+    draw.text((48,858),caption,font=font,fill='#bed8ca')
+    draw.text((48,905),'逐轮静态快照；完整动态场景可使用服务器 Replay 文件。',font=small,fill='#819c8e')
+    action=r['action']
+    if action is None:action_text='没有服务器动作记录'
+    elif not r['completed']:action_text='已提交，未确认执行\n'+json.dumps(action,ensure_ascii=False,indent=2)
+    else:action_text=json.dumps(action,ensure_ascii=False,indent=2)
+    response=r['response'] if r['response'] is not None else ('本轮未调用模型' if r.get('wait_requested') or (action and action.get('action')=='WAIT') else '未收到模型输出')
+    model_lines=wrap_text(draw,response,small,560);action_lines=wrap_text(draw,action_text,small,560)
+    model_per_page=15;action_per_page=9
+    pages=max(1,math.ceil(len(model_lines)/model_per_page),math.ceil(len(action_lines)/action_per_page))
+    for page in range(pages):
+        canvas=img.copy();d=ImageDraw.Draw(canvas);d.rounded_rectangle((1300,135,1888,1005),radius=18,fill='#142722',outline='#34584a',width=2)
+        d.text((1320,156),'模型输出',font=font,fill='#b8e2c9')
+        model_page=model_lines[page*model_per_page:(page+1)*model_per_page] or ['（本项内容已在前页显示）']
+        for i,line in enumerate(model_page):d.text((1320,200+i*30),line,font=small,fill='#f0f4ef')
+        d.line((1320,662,1868,662),fill='#3c6150',width=2)
+        d.text((1320,680),'实际动作' if r['completed'] else '动作状态',font=font,fill='#b8e2c9')
+        action_page=action_lines[page*action_per_page:(page+1)*action_per_page] or ['（本项内容已在前页显示）']
+        for i,line in enumerate(action_page):d.text((1320,723+i*27),line,font=small,fill='#f0f4ef')
+        d.text((1320,969),f'{page+1} / {pages}',font=small,fill='#8aa89a')
+        yield canvas
+
+def export(gateway: Path,server: Path,output: Path,*,team='alpha',ffmpeg='ffmpeg',font=None,seconds=3):
+    if not 1<=seconds<=30:raise TraceError('Seconds per page must be 1..30')
+    output=Path(output)
+    if output.exists():raise FileExistsError('Output already exists')
+    output.parent.mkdir(parents=True,exist_ok=True)
+    partial=output.with_name(output.stem+'.partial.mp4')
+    if partial.exists():raise FileExistsError('Partial output already exists')
+    with tempfile.TemporaryDirectory(prefix='.rsagi-video-',dir=output.parent) as td:
+        rounds=collect_rounds(Path(gateway),Path(server),team,Path(td));font_path=choose_font(font)
+        command=[str(ffmpeg),'-hide_banner','-loglevel','error','-y','-f','image2pipe','-framerate',f'1/{seconds}','-vcodec','png','-i','pipe:0','-an','-c:v','libx264','-threads','2','-preset','veryfast','-crf','24','-pix_fmt','yuv420p','-movflags','+faststart',str(partial)]
+        proc=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+        pages=0
+        try:
+            for r in rounds:
+                for frame in frames_for_round(r,font_path):
+                    buf=io.BytesIO();frame.save(buf,format='PNG',compress_level=2);proc.stdin.write(buf.getvalue());pages+=1
+            proc.stdin.close();stderr=proc.stderr.read(4096);code=proc.wait()
+            if code!=0 or not partial.is_file() or partial.stat().st_size==0:raise RuntimeError('Video encoding failed')
+            os.replace(partial,output)
+        except BaseException:
+            if proc.poll() is None:proc.kill()
+            proc.wait()
+            if partial.exists():partial.unlink()
+            raise
+    return {'rounds':len(rounds),'pages':pages,'seconds_per_page':seconds,'file':str(output)}
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--gateway-journal',required=True,type=Path);p.add_argument('--server-audit',required=True,type=Path);p.add_argument('--output',required=True,type=Path);p.add_argument('--team',default='alpha');p.add_argument('--ffmpeg',default='ffmpeg');p.add_argument('--font');p.add_argument('--seconds-per-page',type=int,default=3);a=p.parse_args()
+    print(json.dumps(export(a.gateway_journal,a.server_audit,a.output,team=a.team,ffmpeg=a.ffmpeg,font=a.font,seconds=a.seconds_per_page),ensure_ascii=False))
+if __name__=='__main__':main()
